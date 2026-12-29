@@ -157,10 +157,15 @@ class _DexBridge:
                     i = src.find(b_mark)
                     j = src.find(e_mark)
                     if i != -1 and j != -1 and j > i:
+                        import ast
                         block = src[i + len(b_mark):j]
-                        ns = {}
-                        exec(block, ns)
-                        payload = ns.get("_DEX_PAYLOAD", "")
+                        tree = ast.parse(block)
+                        for node in tree.body:
+                            if isinstance(node, ast.Assign):
+                                for tgt in node.targets:
+                                    if isinstance(tgt, ast.Name) and tgt.id == "_DEX_PAYLOAD":
+                                        payload = ast.literal_eval(node.value)
+                                        break
             except Exception as e:
                 log(f"spy_stats: fallback dex read failed: {e}")
         if not payload:
