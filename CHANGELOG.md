@@ -1,3 +1,18 @@
+## v1.1.6
+• исправлена рефлексия графиков `TLGen_StatsGraph` / `TLGen_StatsGraph_statsGraph` на exteraGram / AyuGram 13.5.0 (с fallback на `TL_stats$*` для старых версий)
+
+## v1.1.5
+• убрано предупреждение `Deprecated TL class` для `TL_contacts_resolveUsername` в Python-части на exteraGram 13.5.0 (`TLMethod_contacts_resolveUsername` с fallback)
+
+## v1.1.4
+• добавлен fallback `TLGen_DataJSON` для `TLRPC$TL_dataJSON` в exteraGram / AyuGram 13.5.0
+
+## v1.1.3
+• исправлены `NoSuchMethodError` на `MessagesController.{getChat, getChatFull, getInputChannel, getInputPeer}` в exteraGram / AyuGram 13.5.0 (вызовы переведены на рефлексию)
+
+## v1.1.2
+• добавлена совместимость с exteraGram / AyuGram 13.5.0 (убраны прямые ссылки на `TLRPC.{Chat, Message, PhotoSize}`, добавлены fallback на `TLMethod_*` и универсальный `sendRequest`)
+
 ## v1.1.1
 • убрана фоновая загрузка внешних ссылок — все ссылки в разделе автора теперь встроены локально
 • повышена минимальная совместимая версия приложения до 13.1.1

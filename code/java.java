@@ -105,9 +105,45 @@ import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 
 public class Main {
+    private static volatile java.lang.reflect.Method sMcGetChat;
+    private static volatile java.lang.reflect.Method sMcGetChatFull;
+    private static volatile java.lang.reflect.Method sMcGetInputChannel;
+    private static volatile java.lang.reflect.Method sMcGetInputPeer;
+    private static Object getChatCompat(MessagesController mc, long id) {
+        if (mc == null) return null;
+        try {
+            if (sMcGetChat == null) sMcGetChat = MessagesController.class.getMethod("getChat", Long.class);
+            return sMcGetChat.invoke(mc, Long.valueOf(id));
+        } catch (Throwable ignored) {}
+        return null;
+    }
+    private static Object getChatFullCompat(MessagesController mc, long id) {
+        if (mc == null) return null;
+        try {
+            if (sMcGetChatFull == null) sMcGetChatFull = MessagesController.class.getMethod("getChatFull", long.class);
+            return sMcGetChatFull.invoke(mc, Long.valueOf(id));
+        } catch (Throwable ignored) {}
+        return null;
+    }
+    private static Object getInputChannelCompat(MessagesController mc, long id) {
+        if (mc == null) return null;
+        try {
+            if (sMcGetInputChannel == null) sMcGetInputChannel = MessagesController.class.getMethod("getInputChannel", long.class);
+            return sMcGetInputChannel.invoke(mc, Long.valueOf(id));
+        } catch (Throwable ignored) {}
+        return null;
+    }
+    private static Object getInputPeerCompat(MessagesController mc, long did) {
+        if (mc == null) return null;
+        try {
+            if (sMcGetInputPeer == null) sMcGetInputPeer = MessagesController.class.getMethod("getInputPeer", long.class);
+            return sMcGetInputPeer.invoke(mc, Long.valueOf(did));
+        } catch (Throwable ignored) {}
+        return null;
+    }
     private static final String TAG = "SpyStats";
-    public static final int VERSION_CODE = 18;
-    public static final String VERSION = "1.0.17";
+    public static final int VERSION_CODE = 23;
+    public static final String VERSION = "1.1.6";
 
     private static final String PREFS_NAME = "spy_stats_prefs";
     private static final int SPY_STATS_MENU_ID = 987651;
@@ -247,9 +283,124 @@ public class Main {
         });
     }
 
-    private static boolean isChatSupported(TLRPC.Chat chat) {
-        if (chat == null || !ChatObject.isChannel(chat)) return false;
-        if (!chat.megagroup) return cfgEnableChannels;
+    private static boolean getBoolField(Object o, String name) {
+        if (o == null) return false;
+        Class<?> c = o.getClass();
+        while (c != null && c != Object.class) {
+            try {
+                Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                return f.getBoolean(o);
+            } catch (NoSuchFieldException ignored) {
+                c = c.getSuperclass();
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private static String getStrField(Object o, String name) {
+        if (o == null) return null;
+        Object v = getObjField(o, name);
+        return v instanceof String ? (String) v : null;
+    }
+
+    private static boolean chatIsChannelCompat(Object chat) {
+        if (chat == null) return false;
+        try {
+            for (Method m : ChatObject.class.getMethods()) {
+                if ("isChannel".equals(m.getName()) && m.getParameterTypes().length == 1
+                        && java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                        && m.getParameterTypes()[0].isInstance(chat)) {
+                    return Boolean.TRUE.equals(m.invoke(null, chat));
+                }
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private static Object newTlCompat(String primary, String fallback) {
+        for (String n : new String[]{primary, fallback}) {
+            try {
+                return Class.forName(n).getDeclaredConstructor().newInstance();
+            } catch (Throwable ignored) {}
+        }
+        return null;
+    }
+
+    private static int sendRequestCompat(int account, Object req, RequestDelegate del) {
+        try {
+            ConnectionsManager cm = ConnectionsManager.getInstance(account);
+            for (Method m : ConnectionsManager.class.getMethods()) {
+                if ("sendRequest".equals(m.getName()) && m.getParameterTypes().length == 2
+                        && m.getParameterTypes()[1] == RequestDelegate.class) {
+                    Object res = m.invoke(cm, req, del);
+                    if (res instanceof Integer) return ((Integer) res).intValue();
+                }
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "sendRequestCompat error", t);
+        }
+        return 0;
+    }
+
+    private static MessageObject newMessageObjectCompat(int account, Object msg, boolean genLayout, boolean checkMedia) {
+        if (msg == null) return null;
+        try {
+            for (java.lang.reflect.Constructor<?> c : MessageObject.class.getConstructors()) {
+                Class<?>[] pt = c.getParameterTypes();
+                if (pt.length == 4 && pt[0] == int.class && pt[1].isInstance(msg)
+                        && pt[2] == boolean.class && pt[3] == boolean.class) {
+                    return (MessageObject) c.newInstance(Integer.valueOf(account), msg, Boolean.valueOf(genLayout), Boolean.valueOf(checkMedia));
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static Object closestPhotoSizeCompat(ArrayList<?> list, int size) {
+        if (list == null || list.isEmpty()) return null;
+        try {
+            for (Method m : FileLoader.class.getMethods()) {
+                if ("getClosestPhotoSizeWithSize".equals(m.getName())
+                        && m.getParameterTypes().length == 2 && m.getParameterTypes()[1] == int.class) {
+                    return m.invoke(null, list, Integer.valueOf(size));
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static ImageLocation imageLocForObjCompat(Object size, Object parent) {
+        if (size == null) return null;
+        try {
+            for (Method m : ImageLocation.class.getMethods()) {
+                if ("getForObject".equals(m.getName()) && m.getParameterTypes().length == 2
+                        && m.getParameterTypes()[0].isInstance(size)) {
+                    return (ImageLocation) m.invoke(null, size, parent);
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static void setAvatarInfoCompat(AvatarDrawable ad, Object chat) {
+        if (ad == null || chat == null) return;
+        try {
+            for (Method m : ad.getClass().getMethods()) {
+                if ("setInfo".equals(m.getName()) && m.getParameterTypes().length == 1
+                        && m.getParameterTypes()[0].isInstance(chat)) {
+                    m.invoke(ad, chat);
+                    return;
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static boolean isChatSupported(Object chat) {
+        if (chat == null || !chatIsChannelCompat(chat)) return false;
+        if (!getBoolField(chat, "megagroup")) return cfgEnableChannels;
         return cfgEnableGroups;
     }
 
@@ -309,7 +460,7 @@ public class Main {
                     long did = getLongField(d, "id", 0L);
                     if (did >= 0) continue;
                     long cid = -did;
-                    TLRPC.Chat chat = MessagesController.getInstance(account).getChat(cid);
+                    Object chat = getChatCompat(MessagesController.getInstance(account), cid);
                     if (!isChatSupported(chat)) continue;
                     if (!isChannelAllowed(cid)) continue;
                     channelIds.add(cid);
@@ -339,13 +490,13 @@ public class Main {
         }
         final long cid = ids.get(index);
         try {
-            Object inputChannel = MessagesController.getInstance(account).getInputChannel(cid);
+            Object inputChannel = getInputChannelCompat(MessagesController.getInstance(account), cid);
             if (inputChannel == null) {
                 bgHandler.postDelayed(() -> fetchBgSnapshotNext(account, ids, index + 1), 200L);
                 return;
             }
             ClassLoader cl = TLRPC.class.getClassLoader();
-            TLObject reqFull = (TLObject) Class.forName("org.telegram.tgnet.TLRPC$TL_channels_getFullChannel", false, cl).newInstance();
+            Object reqFull = newTlCompat("org.telegram.tlgen.TLMethod_channels_getFullChannel", "org.telegram.tgnet.TLRPC$TL_channels_getFullChannel");
             setObjField(reqFull, "channel", inputChannel);
             RequestDelegate del = (RequestDelegate) Proxy.newProxyInstance(
                 RequestDelegate.class.getClassLoader(),
@@ -370,7 +521,7 @@ public class Main {
                     return null;
                 }
             );
-            ConnectionsManager.getInstance(account).sendRequest(reqFull, del);
+            sendRequestCompat(account, reqFull, del);
         } catch (Throwable t) {
             Log.e(TAG, "fetchBgSnapshotNext error", t);
             bgHandler.postDelayed(() -> fetchBgSnapshotNext(account, ids, index + 1), BG_SNAPSHOT_CHANNEL_DELAY_MS);
@@ -534,7 +685,7 @@ public class Main {
                         long did = getLongField(d, "id", 0L);
                         if (did >= 0) continue;
                         long cid = -did;
-                    TLRPC.Chat chat = MessagesController.getInstance(account).getChat(cid);
+                    Object chat = getChatCompat(MessagesController.getInstance(account), cid);
                     if (!isChatSupported(chat)) continue;
                     if (!isChannelAllowed(cid)) continue;
                     channelIds.add(cid);
@@ -598,12 +749,12 @@ public class Main {
         final long cid = ids.get(index);
         scanAllDone = index;
         scanAllCurrentPosts = 0;
-        TLRPC.Chat chatObj = MessagesController.getInstance(account).getChat(cid);
-        scanAllCurrentTitle = chatObj != null ? chatObj.title : ("#" + cid);
+        Object chatObj = getChatCompat(MessagesController.getInstance(account), cid);
+        scanAllCurrentTitle = chatObj != null ? getStrField(chatObj, "title") : ("#" + cid);
         updateScanDialogUI();
         try {
-            Object inputChannel = MessagesController.getInstance(account).getInputChannel(cid);
-            Object inputPeer = MessagesController.getInstance(account).getInputPeer(-cid);
+            Object inputChannel = getInputChannelCompat(MessagesController.getInstance(account), cid);
+            Object inputPeer = getInputPeerCompat(MessagesController.getInstance(account), -cid);
             if (inputChannel == null || inputPeer == null) {
                 AndroidUtilities.runOnUIThread(() -> scanNextChannel(account, ids, index + 1), 100L);
                 return;
@@ -612,7 +763,7 @@ public class Main {
             if (chatObj != null) live[0] = getIntField(chatObj, "participants_count", 0);
 
             ClassLoader cl = TLRPC.class.getClassLoader();
-            TLObject reqFull = (TLObject) Class.forName("org.telegram.tgnet.TLRPC$TL_channels_getFullChannel", false, cl).newInstance();
+            Object reqFull = newTlCompat("org.telegram.tlgen.TLMethod_channels_getFullChannel", "org.telegram.tgnet.TLRPC$TL_channels_getFullChannel");
             setObjField(reqFull, "channel", inputChannel);
             RequestDelegate del = (RequestDelegate) Proxy.newProxyInstance(
                 RequestDelegate.class.getClassLoader(),
@@ -629,8 +780,8 @@ public class Main {
                             return null;
                         }
                         ChannelStore existing = loadStore(account, cid);
-                        TLRPC.Chat ch = MessagesController.getInstance(account).getChat(cid);
-                        if (ch != null && ch.megagroup) {
+                        Object ch = getChatCompat(MessagesController.getInstance(account), cid);
+                        if (ch != null && getBoolField(ch, "megagroup")) {
                             int days = existing.dailyMsgCounts.isEmpty() ? cfgGroupFirstDays : cfgGroupMonitorDays;
                             fetchGroupDailyCountsScan(account, cid, inputPeer, days, 0, live[0], new int[days + 1], ids, index);
                         } else if (existing.postsById.isEmpty()) {
@@ -643,7 +794,7 @@ public class Main {
                     return null;
                 }
             );
-            ConnectionsManager.getInstance(account).sendRequest(reqFull, del);
+            sendRequestCompat(account, reqFull, del);
         } catch (Throwable t) {
             Log.e(TAG, "scanNextChannel error", t);
             AndroidUtilities.runOnUIThread(() -> scanNextChannel(account, ids, index + 1), 300L);
@@ -652,11 +803,11 @@ public class Main {
 
     private static TLObject buildHistoryAtDateRequest(Object peer, int offsetDate) throws Exception {
         ClassLoader cl = TLRPC.class.getClassLoader();
-        TLObject req = (TLObject) Class.forName("org.telegram.tgnet.TLRPC$TL_messages_getHistory", false, cl).newInstance();
+        Object req = newTlCompat("org.telegram.tlgen.TLMethod_messages_getHistory", "org.telegram.tgnet.TLRPC$TL_messages_getHistory");
         setObjField(req, "peer", peer);
         setIntField(req, "offset_date", offsetDate);
         setIntField(req, "limit", 1);
-        return req;
+        return (TLObject) req;
     }
 
     private static int extractFirstMsgId(Object resp) {
@@ -729,7 +880,7 @@ public class Main {
                     return null;
                 }
             );
-            ConnectionsManager.getInstance(account).sendRequest(req, del);
+            sendRequestCompat(account, req, del);
         } catch (Throwable t) {
             Log.e(TAG, "fetchGroupDailyCountsScan error", t);
             AndroidUtilities.runOnUIThread(() -> scanNextChannel(account, ids, index + 1), 250L);
@@ -748,7 +899,7 @@ public class Main {
             final boolean fetchAll = target <= 0;
             final int limit = fetchAll ? BATCH_SIZE : Math.min(BATCH_SIZE, Math.max(1, target - acc.size()));
             ClassLoader cl = TLRPC.class.getClassLoader();
-            TLObject req = (TLObject) Class.forName("org.telegram.tgnet.TLRPC$TL_messages_getHistory", false, cl).newInstance();
+            Object req = newTlCompat("org.telegram.tlgen.TLMethod_messages_getHistory", "org.telegram.tgnet.TLRPC$TL_messages_getHistory");
             setObjField(req, "peer", peer);
             setIntField(req, "offset_id", offsetId);
             setIntField(req, "limit", limit);
@@ -824,7 +975,7 @@ public class Main {
                     return null;
                 }
             );
-            ConnectionsManager.getInstance(account).sendRequest(req, del);
+            sendRequestCompat(account, req, del);
         } catch (Throwable t) {
             Log.e(TAG, "fetchScanHistory error", t);
             AndroidUtilities.runOnUIThread(() -> scanNextChannel(account, ids, index + 1), 300L);
@@ -838,8 +989,8 @@ public class Main {
         private static final int ACTION_SEARCH = 2;
 
         private final int account;
-        private final List<TLRPC.Chat> allChats = new ArrayList<>();
-        private final List<TLRPC.Chat> filteredChats = new ArrayList<>();
+        private final List<Object> allChats = new ArrayList<>();
+        private final List<Object> filteredChats = new ArrayList<>();
         private final Set<Long> selectedIds = new HashSet<>(cfgTargetIds);
         private PickerAdapter adapter;
         private String query = "";
@@ -861,15 +1012,15 @@ public class Main {
                     if (did >= 0) continue; // exclude private chats & bots!
                     long cid = -did;
                     if (!seen.add(cid)) continue;
-                    TLRPC.Chat chat = MessagesController.getInstance(account).getChat(cid);
+                    Object chat = getChatCompat(MessagesController.getInstance(account), cid);
                     if (chat != null) {
                         allChats.add(chat);
                     }
                 }
             }
-            Collections.sort(allChats, new Comparator<TLRPC.Chat>() {
+            Collections.sort(allChats, new Comparator<Object>() {
                 @Override
-                public int compare(TLRPC.Chat a, TLRPC.Chat b) {
+                public int compare(Object a, Object b) {
                     long idA = getLongField(a, "id", 0L);
                     long idB = getLongField(b, "id", 0L);
                     boolean selA = selectedIds.contains(idA);
@@ -935,7 +1086,7 @@ public class Main {
             list.setAdapter(adapter);
             list.setOnItemClickListener((view, position) -> {
                 if (position < 0 || position >= filteredChats.size()) return;
-                TLRPC.Chat chat = filteredChats.get(position);
+                Object chat = filteredChats.get(position);
                 long cid = getLongField(chat, "id", 0L);
                 if (cid <= 0) return;
                 boolean checked;
@@ -965,13 +1116,13 @@ public class Main {
 
         private void applyFilter() {
             filteredChats.clear();
-            for (TLRPC.Chat chat : allChats) {
+            for (Object chat : allChats) {
                 if (TextUtils.isEmpty(query)) {
                     filteredChats.add(chat);
                     continue;
                 }
-                String title = chat.title != null ? chat.title.toLowerCase(Locale.ROOT) : "";
-                String uname = chat.username != null ? chat.username.toLowerCase(Locale.ROOT) : "";
+                String title = getStrField(chat, "title") != null ? getStrField(chat, "title").toLowerCase(Locale.ROOT) : "";
+                String uname = getStrField(chat, "username") != null ? getStrField(chat, "username").toLowerCase(Locale.ROOT) : "";
                 if (title.contains(query) || uname.contains(query)) {
                     filteredChats.add(chat);
                 }
@@ -1005,16 +1156,16 @@ public class Main {
 
             @Override
             public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
-                TLRPC.Chat chat = filteredChats.get(position);
+                Object chat = filteredChats.get(position);
                 long cid = getLongField(chat, "id", 0L);
                 UserCell cell = (UserCell) holder.itemView;
-                boolean isBroadcast = ChatObject.isChannel(chat) && !chat.megagroup;
+                boolean isBroadcast = chatIsChannelCompat(chat) && !getBoolField(chat, "megagroup");
                 int pc = getIntField(chat, "participants_count", 0);
                 String status = isBroadcast ? tr("Канал", "Channel") : tr("Группа", "Group");
                 if (pc > 0) {
                     status = status + " · " + AndroidUtilities.formatWholeNumber(pc, 0);
                 }
-                cell.setData(chat, chat.title != null ? chat.title : String.valueOf(cid), status, 0, position < filteredChats.size() - 1);
+                cell.setData(chat, getStrField(chat, "title") != null ? getStrField(chat, "title") : String.valueOf(cid), status, 0, position < filteredChats.size() - 1);
                 cell.setChecked(selectedIds.contains(cid), false);
             }
         }
@@ -1090,6 +1241,14 @@ public class Main {
         return fallback;
     }
 
+    private static Class<?> resolveTlClass(String primary, String fallback, ClassLoader cl) throws ClassNotFoundException {
+        try {
+            return Class.forName(primary, false, cl);
+        } catch (ClassNotFoundException e) {
+            return Class.forName(fallback, false, cl);
+        }
+    }
+
     private static void ensureChartReflection() {
         if (chartReflectReady) return;
         chartReflectReady = true;
@@ -1098,7 +1257,7 @@ public class Main {
             Class<?> cvdCls = Class.forName("org.telegram.ui.StatisticActivity$ChartViewData", false, cl);
             Class<?> uccCls = Class.forName("org.telegram.ui.StatisticActivity$UniversalChartCell", false, cl);
             Class<?> sharedUiCls = Class.forName("org.telegram.ui.Charts.BaseChartView$SharedUiComponents", false, cl);
-            Class<?> statsGraphCls = Class.forName("org.telegram.tgnet.tl.TL_stats$StatsGraph", false, cl);
+            Class<?> statsGraphCls = resolveTlClass("org.telegram.tlgen.TLGen_StatsGraph", "org.telegram.tgnet.tl.TL_stats$StatsGraph", cl);
             Class<?> chartDataCls = Class.forName("org.telegram.ui.Charts.data.ChartData", false, cl);
 
             mCreateViewData = StatisticActivity.class.getDeclaredMethod("createViewData", statsGraphCls, String.class, int.class);
@@ -1175,13 +1334,13 @@ public class Main {
             if (topicId != 0) return;
 
             int account = fCurrentAccount != null ? fCurrentAccount.getInt(profile) : UserConfig.selectedAccount;
-            TLRPC.Chat chat = MessagesController.getInstance(account).getChat(chatId);
+            Object chat = getChatCompat(MessagesController.getInstance(account), chatId);
             if (!isChatSupported(chat)) return;
             if (!isChannelAllowed(chatId)) return;
 
             Object chatInfo = fChatInfo != null ? fChatInfo.get(profile) : null;
             if (chatInfo == null) {
-                chatInfo = MessagesController.getInstance(account).getChatFull(chatId);
+                chatInfo = getChatFullCompat(MessagesController.getInstance(account), chatId);
             }
 
             if (cfgBgTracking && chatInfo != null) {
@@ -2083,9 +2242,13 @@ public class Main {
         ensureChartReflection();
         if (mCreateViewData == null) return null;
         try {
-            ClassLoader cl = TL_stats.class.getClassLoader();
-            Object graph = Class.forName("org.telegram.tgnet.tl.TL_stats$TL_statsGraph", false, cl).newInstance();
-            Object dataJson = Class.forName("org.telegram.tgnet.TLRPC$TL_dataJSON", false, cl).newInstance();
+            ClassLoader cl = StatisticActivity.class.getClassLoader();
+            Class<?> graphCls = resolveTlClass("org.telegram.tlgen.TLGen_StatsGraph_statsGraph", "org.telegram.tgnet.tl.TL_stats$TL_statsGraph", cl);
+            Object graph = graphCls.getDeclaredConstructor().newInstance();
+            Class<?> djCls = null;
+            try { djCls = Class.forName("org.telegram.tlgen.TLGen_DataJSON", false, cl); } catch (Throwable ignored) {}
+            if (djCls == null) djCls = Class.forName("org.telegram.tgnet.TLRPC$TL_dataJSON", false, cl);
+            Object dataJson = djCls.getDeclaredConstructor().newInstance();
             setObjField(dataJson, "data", json);
             setObjField(graph, "json", dataJson);
             Object data = mCreateViewData.invoke(null, graph, title, graphType);
@@ -2362,10 +2525,10 @@ public class Main {
         @Override
         public View createView(Context context) {
             sharedUi = new BaseChartView.SharedUiComponents();
-            TLRPC.Chat chat = MessagesController.getInstance(account).getChat(chatId);
-            isGroup = chat != null && chat.megagroup;
+            Object chat = getChatCompat(MessagesController.getInstance(account), chatId);
+            isGroup = chat != null && getBoolField(chat, "megagroup");
             lastHideUnavailable = cfgHideUnavailable;
-            Object chatFull = MessagesController.getInstance(account).getChatFull(chatId);
+            Object chatFull = getChatFullCompat(MessagesController.getInstance(account), chatId);
             int cfCount = getIntField(chatFull, "participants_count", 0);
             if (cfCount > 0) {
                 liveFollowers = cfCount;
@@ -2380,7 +2543,7 @@ public class Main {
             actionBar.setTitleColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
             actionBar.setItemsColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText), false);
             actionBar.setItemsBackgroundColor(Theme.getColor(Theme.key_listSelector), false);
-            actionBar.setTitle(chat != null ? chat.title : getHostString("Statistics", tr("Статистика", "Statistics")));
+            actionBar.setTitle(chat != null ? getStrField(chat, "title") : getHostString("Statistics", tr("Статистика", "Statistics")));
             actionBar.setSubtitleColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2));
 
             ActionBarMenu menu = actionBar.createMenu();
@@ -2390,8 +2553,8 @@ public class Main {
                 BackupImageView avatarView = new BackupImageView(context);
                 avatarView.setRoundRadius(AndroidUtilities.dp(17));
                 AvatarDrawable ad = new AvatarDrawable();
-                ad.setInfo(chat);
-                avatarView.setForUserOrChat(chat, ad);
+                setAvatarInfoCompat(ad, chat);
+                avatarView.setForUserOrChat((TLObject) chat, ad);
                 FrameLayout avWrap = new FrameLayout(context);
                 avWrap.addView(avatarView, LayoutHelper.createFrame(34, 34, Gravity.CENTER));
                 avWrap.setOnClickListener(v -> openPluginSettingsScreen());
@@ -2527,7 +2690,7 @@ public class Main {
         private void loadRecentMediaThumbs(List<PostRecord> recent) {
             if (destroyed || recent == null || recent.isEmpty()) return;
             try {
-                Object inputChannel = MessagesController.getInstance(account).getInputChannel(chatId);
+                Object inputChannel = getInputChannelCompat(MessagesController.getInstance(account), chatId);
                 if (inputChannel == null) return;
                 ArrayList<Integer> ids = new ArrayList<>();
                 for (PostRecord p : recent) {
@@ -2537,7 +2700,7 @@ public class Main {
                 }
                 if (ids.isEmpty()) return;
                 ClassLoader cl = TLRPC.class.getClassLoader();
-                TLObject req = (TLObject) Class.forName("org.telegram.tgnet.TLRPC$TL_channels_getMessages", false, cl).newInstance();
+                Object req = newTlCompat("org.telegram.tlgen.TLMethod_channels_getMessages", "org.telegram.tgnet.TLRPC$TL_channels_getMessages");
                 setObjField(req, "channel", inputChannel);
                 setObjField(req, "id", ids);
                 RequestDelegate del = makeDelegate((response, error) -> {
@@ -2546,11 +2709,11 @@ public class Main {
                     if (!(msgsObj instanceof List)) return;
                     boolean added = false;
                     for (Object msg : (List<?>) msgsObj) {
-                        if (!(msg instanceof TLRPC.Message)) continue;
+                        if (msg == null || !msg.getClass().getName().contains("Message")) continue;
                         int id = getIntField(msg, "id", 0);
                         if (id <= 0) continue;
                         try {
-                            MessageObject mo = new MessageObject(account, (TLRPC.Message) msg, false, false);
+                            MessageObject mo = newMessageObjectCompat(account, msg, false, false); if (mo == null) continue;
                             try { mo.generateThumbs(false); } catch (Throwable ignore) {}
                             mediaObjects.put(id, mo);
                             added = true;
@@ -2564,7 +2727,7 @@ public class Main {
                         });
                     }
                 });
-                int reqId = ConnectionsManager.getInstance(account).sendRequest(req, del);
+                int reqId = sendRequestCompat(account, req, del);
                 activeReqIds.add(reqId);
             } catch (Throwable t) {
                 Log.e(TAG, "loadRecentMediaThumbs error", t);
@@ -2630,8 +2793,8 @@ public class Main {
 
         private void copySummaryToClipboard(Context ctx) {
             try {
-                TLRPC.Chat chat = MessagesController.getInstance(account).getChat(chatId);
-                String title = chat != null ? chat.title : ("#" + chatId);
+                Object chat = getChatCompat(MessagesController.getInstance(account), chatId);
+                String title = chat != null ? getStrField(chat, "title") : ("#" + chatId);
                 ComputedStats cs = computed;
                 StringBuilder sb = new StringBuilder();
                 sb.append(title).append("\n");
@@ -2670,9 +2833,9 @@ public class Main {
             IO_EXEC.execute(() -> {
                 try {
                     ChannelStore s = store != null ? store : loadStore(account, chatId);
-                    TLRPC.Chat chat = MessagesController.getInstance(account).getChat(chatId);
-                    String safeTitle = (chat != null && !TextUtils.isEmpty(chat.username))
-                        ? chat.username : ("channel_" + chatId);
+                    Object chat = getChatCompat(MessagesController.getInstance(account), chatId);
+                    String safeTitle = (chat != null && !TextUtils.isEmpty(getStrField(chat, "username")))
+                        ? getStrField(chat, "username") : ("channel_" + chatId);
                     String ext = asJson ? "json" : "csv";
                     String mime = asJson ? "application/json" : "text/csv";
                     String fileName = "spy_stats_" + safeTitle + "." + ext;
@@ -2681,7 +2844,7 @@ public class Main {
                     if (asJson) {
                         JSONObject root = new JSONObject();
                         root.put("chat_id", chatId);
-                        root.put("title", chat != null ? chat.title : "");
+                        root.put("title", chat != null ? getStrField(chat, "title") : "");
                         root.put("last_sync_ms", s.lastSyncMs);
                         JSONArray snaps = new JSONArray();
                         for (Snapshot sn : s.snapshots) {
@@ -2850,13 +3013,13 @@ public class Main {
         private void startSyncGroupDays(final int days) {
             if (destroyed || syncing) return;
             try {
-                Object inputChannel = MessagesController.getInstance(account).getInputChannel(chatId);
-                Object inputPeer = MessagesController.getInstance(account).getInputPeer(-chatId);
+                Object inputChannel = getInputChannelCompat(MessagesController.getInstance(account), chatId);
+                Object inputPeer = getInputPeerCompat(MessagesController.getInstance(account), -chatId);
                 if (inputChannel == null || inputPeer == null) return;
                 syncing = true;
                 updateSubtitle(tr("Загрузка данных...", "Loading data..."));
                 ClassLoader cl = TLRPC.class.getClassLoader();
-                TLObject reqFull = (TLObject) Class.forName("org.telegram.tgnet.TLRPC$TL_channels_getFullChannel", false, cl).newInstance();
+                Object reqFull = newTlCompat("org.telegram.tlgen.TLMethod_channels_getFullChannel", "org.telegram.tgnet.TLRPC$TL_channels_getFullChannel");
                 setObjField(reqFull, "channel", inputChannel);
                 RequestDelegate del = makeDelegate((response, error) -> {
                     if (destroyed) return;
@@ -2867,7 +3030,7 @@ public class Main {
                     }
                     fetchGroupDailyCountsUI(inputPeer, days, 0, new int[days + 1]);
                 });
-                int reqId = ConnectionsManager.getInstance(account).sendRequest(reqFull, del);
+                int reqId = sendRequestCompat(account, reqFull, del);
                 activeReqIds.add(reqId);
             } catch (Throwable t) {
                 syncing = false;
@@ -2883,15 +3046,15 @@ public class Main {
         private void startSync(final int limitTarget, final long cutoffSec) {
             if (destroyed || syncing) return;
             try {
-                Object inputChannel = MessagesController.getInstance(account).getInputChannel(chatId);
-                Object inputPeer = MessagesController.getInstance(account).getInputPeer(-chatId);
+                Object inputChannel = getInputChannelCompat(MessagesController.getInstance(account), chatId);
+                Object inputPeer = getInputPeerCompat(MessagesController.getInstance(account), -chatId);
                 if (inputChannel == null || inputPeer == null) return;
 
                 syncing = true;
                 updateSubtitle(tr("Загрузка данных...", "Loading data..."));
 
                 ClassLoader cl = TLRPC.class.getClassLoader();
-                TLObject reqFull = (TLObject) Class.forName("org.telegram.tgnet.TLRPC$TL_channels_getFullChannel", false, cl).newInstance();
+                Object reqFull = newTlCompat("org.telegram.tlgen.TLMethod_channels_getFullChannel", "org.telegram.tgnet.TLRPC$TL_channels_getFullChannel");
                 setObjField(reqFull, "channel", inputChannel);
                 RequestDelegate del = makeDelegate((response, error) -> {
                     if (destroyed) return;
@@ -2908,7 +3071,7 @@ public class Main {
                         fetchHistoryBatch(inputPeer, 0, limitTarget, cutoffSec, fetched);
                     }
                 });
-                int reqId = ConnectionsManager.getInstance(account).sendRequest(reqFull, del);
+                int reqId = sendRequestCompat(account, reqFull, del);
                 activeReqIds.add(reqId);
             } catch (Throwable t) {
                 syncing = false;
@@ -2965,7 +3128,7 @@ public class Main {
                         if (!destroyed) fetchGroupDailyCountsUI(peer, totalDays, step + 1, boundaryIds);
                     }, 100L);
                 });
-                int reqId = ConnectionsManager.getInstance(account).sendRequest(req, del);
+                int reqId = sendRequestCompat(account, req, del);
                 activeReqIds.add(reqId);
             } catch (Throwable t) {
                 Log.e(TAG, "fetchGroupDailyCountsUI error", t);
@@ -2978,7 +3141,7 @@ public class Main {
             if (destroyed) return;
             try {
                 ClassLoader cl = TLRPC.class.getClassLoader();
-                TLObject req = (TLObject) Class.forName("org.telegram.tgnet.TLRPC$TL_messages_getHistory", false, cl).newInstance();
+                Object req = newTlCompat("org.telegram.tlgen.TLMethod_messages_getHistory", "org.telegram.tgnet.TLRPC$TL_messages_getHistory");
                 final boolean fetchAll = target <= 0;
                 final int limit = fetchAll ? BATCH_SIZE : Math.min(BATCH_SIZE, Math.max(1, target - acc.size()));
                 setObjField(req, "peer", peer);
@@ -3015,9 +3178,9 @@ public class Main {
                             continue;
                         }
 
-                        if (offsetId == 0 && mediaObjects.size() < 24 && msg instanceof TLRPC.Message) {
+                        if (offsetId == 0 && mediaObjects.size() < 24 && (msg != null && msg.getClass().getName().contains("Message"))) {
                             try {
-                                MessageObject mo = new MessageObject(account, (TLRPC.Message) msg, false, false);
+                                MessageObject mo = newMessageObjectCompat(account, msg, false, false); if (mo == null) continue;
                                 try { mo.generateThumbs(false); } catch (Throwable ignore) {}
                                 mediaObjects.put(id, mo);
                             } catch (Throwable ignore) {}
@@ -3095,7 +3258,7 @@ public class Main {
                         }
                     }, BATCH_DELAY_MS);
                 });
-                int reqId = ConnectionsManager.getInstance(account).sendRequest(req, del);
+                int reqId = sendRequestCompat(account, req, del);
                 activeReqIds.add(reqId);
             } catch (Throwable t) {
                 Log.e(TAG, "fetchHistoryBatch error", t);
@@ -3144,12 +3307,12 @@ public class Main {
             private static final int TYPE_RECENT_CARD = 8;
 
             private final Context context;
-            private final TLRPC.Chat chat;
+            private final Object chat;
             private final List<Row> rows = new ArrayList<>();
             int recentPostsStartRow = -1;
             int recentPostsEndRow = -1;
 
-            StatsAdapter(Context context, TLRPC.Chat chat) {
+            StatsAdapter(Context context, Object chat) {
                 this.context = context;
                 this.chat = chat;
                 rebuildRows();
@@ -3611,7 +3774,7 @@ public class Main {
 
         @Override
         public View createView(Context context) {
-            TLRPC.Chat chat = MessagesController.getInstance(account).getChat(chatId);
+            Object chat = getChatCompat(MessagesController.getInstance(account), chatId);
 
             actionBar.setBackButtonImage(resId("ic_ab_back", "drawable"));
             actionBar.setAllowOverlayTitle(true);
@@ -3623,7 +3786,7 @@ public class Main {
             actionBar.setTitle(getHostString("PostStatistics", tr("Статистика поста", "Post statistics")));
             actionBar.setSubtitleColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2));
             if (chat != null) {
-                actionBar.setSubtitle(chat.title);
+                actionBar.setSubtitle(getStrField(chat, "title"));
             }
             ActionBarMenu menu = actionBar.createMenu();
             menu.addItem(1, resId("msg_openprofile", "drawable"));
@@ -3658,11 +3821,11 @@ public class Main {
             boolean hasThumb = false;
             if (mediaObj != null && mediaObj.photoThumbs != null && !mediaObj.photoThumbs.isEmpty()) {
                 try {
-                    TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(mediaObj.photoThumbs, AndroidUtilities.getPhotoSize());
-                    TLRPC.PhotoSize thumbSize = FileLoader.getClosestPhotoSizeWithSize(mediaObj.photoThumbs, 50);
+                    Object size = closestPhotoSizeCompat(mediaObj.photoThumbs, AndroidUtilities.getPhotoSize());
+                    Object thumbSize = closestPhotoSizeCompat(mediaObj.photoThumbs, 50);
                     thumb.setImage(
-                        ImageLocation.getForObject(size, mediaObj.photoThumbsObject), "50_50",
-                        ImageLocation.getForObject(thumbSize, mediaObj.photoThumbsObject), "b1", 0, mediaObj
+                        imageLocForObjCompat(size, mediaObj.photoThumbsObject), "50_50",
+                        imageLocForObjCompat(thumbSize, mediaObj.photoThumbsObject), "b1", 0, mediaObj
                     );
                     thumb.setRoundRadius(AndroidUtilities.dp(10));
                     hasThumb = true;
@@ -3670,8 +3833,8 @@ public class Main {
             }
             if (!hasThumb && chat != null) {
                 AvatarDrawable ad = new AvatarDrawable();
-                ad.setInfo(chat);
-                thumb.setForUserOrChat(chat, ad);
+                setAvatarInfoCompat(ad, chat);
+                thumb.setForUserOrChat((TLObject) chat, ad);
                 thumb.setRoundRadius(AndroidUtilities.dp(24));
             }
             preview.addView(thumb, LayoutHelper.createLinear(48, 48, Gravity.CENTER_VERTICAL, 0, 0, 12, 0));
@@ -3842,12 +4005,12 @@ public class Main {
     private static class RecentPostsCard extends LinearLayout {
         private final ChartHeaderView header;
         private final LinearLayout listContainer;
-        private final TLRPC.Chat chat;
+        private final Object chat;
         private final OnPostClickListener listener;
         private final SimpleDateFormat df = new SimpleDateFormat("dd.MM.yy", Locale.getDefault());
         private final SimpleDateFormat tf = new SimpleDateFormat("HH:mm", Locale.getDefault());
 
-        RecentPostsCard(Context context, TLRPC.Chat chat, OnPostClickListener listener) {
+        RecentPostsCard(Context context, Object chat, OnPostClickListener listener) {
             super(context);
             this.chat = chat;
             this.listener = listener;
@@ -3897,11 +4060,11 @@ public class Main {
                 MessageObject mo = mediaMap != null ? mediaMap.get(post.id) : null;
                 if (mo != null && mo.photoThumbs != null && !mo.photoThumbs.isEmpty()) {
                     try {
-                        TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(mo.photoThumbs, AndroidUtilities.getPhotoSize());
-                        TLRPC.PhotoSize thumbSize = FileLoader.getClosestPhotoSizeWithSize(mo.photoThumbs, 50);
+                        Object size = closestPhotoSizeCompat(mo.photoThumbs, AndroidUtilities.getPhotoSize());
+                        Object thumbSize = closestPhotoSizeCompat(mo.photoThumbs, 50);
                         thumb.setImage(
-                            ImageLocation.getForObject(size, mo.photoThumbsObject), "50_50",
-                            ImageLocation.getForObject(thumbSize, mo.photoThumbsObject), "b1", 0, mo
+                            imageLocForObjCompat(size, mo.photoThumbsObject), "50_50",
+                            imageLocForObjCompat(thumbSize, mo.photoThumbsObject), "b1", 0, mo
                         );
                         thumb.setRoundRadius(AndroidUtilities.dp(9));
                         hasMediaThumb = true;
@@ -3909,8 +4072,8 @@ public class Main {
                 }
                 if (!hasMediaThumb && chat != null) {
                     AvatarDrawable ad = new AvatarDrawable();
-                    ad.setInfo(chat);
-                    thumb.setForUserOrChat(chat, ad);
+                    setAvatarInfoCompat(ad, chat);
+                    thumb.setForUserOrChat((TLObject) chat, ad);
                     thumb.setRoundRadius(AndroidUtilities.dp(22));
                 }
                 row.addView(thumb, LayoutHelper.createLinear(44, 44, Gravity.CENTER_VERTICAL, 0, 0, 12, 0));
